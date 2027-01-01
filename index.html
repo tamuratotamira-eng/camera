@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="しずかカメラ">
+<meta name="theme-color" content="#000000">
+<title>しずかカメラ</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; background: #000; color: #fff; overflow: hidden;
+    font-family: -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; }
+  button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; touch-action: manipulation; }
+  button:disabled { opacity: .35; }
+  button:focus-visible { outline: 3px solid #ffd54a; outline-offset: 3px; }
+  #app { height: 100dvh; display: flex; flex-direction: column;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  #stage { position: relative; flex: 1; min-height: 0; }
+  #video { width: 100%; height: 100%; object-fit: contain; display: block; }
+  #video.mirror { transform: scaleX(-1); }
+  #flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+  #flash.on { animation: flash .35s ease-out; }
+  @keyframes flash { 0% { opacity: .9 } 100% { opacity: 0 } }
+  #start { position: absolute; inset: 0; background: #000; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 20px; padding: 28px; text-align: center; line-height: 1.7; }
+  #start h1 { margin: 0; font-size: 26px; }
+  #start p { margin: 0; max-width: 24em; color: #ccc; font-size: 15px; }
+  #error { color: #ffb4a8 !important; }
+  .primary { background: #ffd54a; color: #1a1a1a; font-weight: 700; border-radius: 999px; padding: 14px 28px; min-height: 48px; }
+  .plain { padding: 12px 18px; min-height: 48px; border-radius: 999px; background: #2b2b2b; }
+  #bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 16px 24px; }
+  #shutter { width: 76px; height: 76px; border-radius: 50%; background: #fff; border: 5px solid #000; box-shadow: 0 0 0 4px #fff; }
+  #shutter:active { transform: scale(.93); }
+  #thumb { position: relative; width: 56px; height: 56px; padding: 0; border-radius: 10px; background: #2b2b2b; justify-self: start; }
+  #thumb img { width: 100%; height: 100%; object-fit: cover; border-radius: 10px; display: block; }
+  #count { position: absolute; top: -8px; right: -8px; min-width: 24px; height: 24px; line-height: 24px; padding: 0 6px;
+    border-radius: 12px; background: #ffd54a; color: #1a1a1a; font-size: 13px; font-weight: 700; }
+  #flip { justify-self: end; font-size: 14px; }
+  #viewer { position: fixed; inset: 0; background: #000; display: flex; flex-direction: column;
+    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  #photo { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
+  #strip { display: flex; gap: 8px; overflow-x: auto; padding: 10px 16px; flex: none; }
+  #strip button { flex: none; width: 52px; height: 52px; padding: 0; border-radius: 8px; overflow: hidden; opacity: .55; }
+  #strip button[aria-current="true"] { opacity: 1; box-shadow: 0 0 0 3px #ffd54a; }
+  #strip img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  #note { margin: 0; padding: 0 16px; text-align: center; font-size: 13px; color: #ccc; min-height: 20px; }
+  #actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; padding: 12px 16px 16px; }
+  @media (orientation: landscape) and (max-height: 500px) {
+    #app { flex-direction: row; }
+    #bar { grid-template-columns: auto; grid-template-rows: 1fr auto 1fr; justify-items: center; padding: 16px; }
+    #thumb { justify-self: center; align-self: start; }
+    #flip { justify-self: center; align-self: end; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <video id="video" playsinline muted autoplay></video>
+    <div id="flash"></div>
+    <div id="start">
+      <h1>しずかカメラ</h1>
+      <p>シャッター音の代わりに、画面が一瞬光って撮影をお知らせします。写真はこの端末の中だけで処理し、外部には送信しません。</p>
+      <p id="error" role="alert" hidden></p>
+      <button id="begin" class="primary">カメラを使う</button>
+      <p>人を撮るときは、相手の了解を得てください。</p>
+    </div>
+  </div>
+  <div id="bar">
+    <button id="thumb" aria-label="撮った写真を見る" disabled><img id="thumbImg" alt="" hidden><span id="count" hidden></span></button>
+    <button id="shutter" aria-label="撮影" disabled></button>
+    <button id="flip" class="plain" aria-label="前後のカメラを切り替え" disabled>切替</button>
+  </div>
+</div>
+
+<div id="viewer" role="dialog" aria-label="撮った写真" hidden>
+  <img id="photo" alt="撮った写真">
+  <div id="strip"></div>
+  <p id="note" role="status"></p>
+  <div id="actions">
+    <button id="back" class="plain">撮影に戻る</button>
+    <button id="remove" class="plain">削除</button>
+    <button id="save" class="primary">保存</button>
+    <button id="saveAll" class="plain">すべて保存</button>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const video = $('video');
+const MAX = 30;            // メモリ不足を防ぐための上限
+let stream = null, facing = 'environment', busy = false, started = false, token = 0;
+let shots = [], current = 0;
+
+function showError(e) {
+  const messages = {
+    NotAllowedError: 'カメラの使用が許可されていません。ブラウザの設定でこのページのカメラを「許可」にしてから、もう一度お試しください。',
+    NotFoundError: '使えるカメラが見つかりませんでした。',
+    NotReadableError: '他のアプリがカメラを使っている可能性があります。閉じてからもう一度お試しください。'
+  };
+  $('error').textContent = e.message === 'insecure'
+    ? 'カメラを使うには、「https」で始まるアドレスで開く必要があります。'
+    : messages[e.name] || 'カメラを起動できませんでした。もう一度お試しください。';
+  $('error').hidden = false;
+  $('start').hidden = false;
+}
+
+function stopCamera() {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null;
+  $('shutter').disabled = $('flip').disabled = true;
+}
+
+async function startCamera() {
+  const mine = ++token;
+  stopCamera();
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('insecure');
+    const s = await navigator.mediaDevices.getUserMedia({
+      audio: false,        // マイクは使わない
+      video: { facingMode: { ideal: facing }, width: { ideal: 3840 }, height: { ideal: 2160 } }
+    });
+    if (mine !== token) { s.getTracks().forEach(t => t.stop()); return; }
+    stream = s;
+    video.srcObject = s;
+    video.classList.toggle('mirror', facing === 'user');
+    await video.play();
+    if (mine !== token) return;
+    started = true;
+    $('start').hidden = true;
+    $('error').hidden = true;
+    $('shutter').disabled = $('flip').disabled = false;
+  } catch (e) {
+    if (mine !== token) return;
+    stopCamera();
+    showError(e);
+  }
+}
+
+function fileName(d, n) {
+  const p = x => String(x).padStart(2, '0');
+  return `photo_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}_${n}.jpg`;
+}
+
+let serial = 0;
+async function shoot() {
+  if (busy || !stream || !video.videoWidth) return;
+  if (shots.length >= MAX) {
+    openViewer(shots.length - 1);
+    $('note').textContent = `一度に持てるのは${MAX}枚までです。保存してから削除してください。`;
+    return;
+  }
+  busy = true;
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext('2d').drawImage(video, 0, 0);
+    $('flash').classList.remove('on');
+    void $('flash').offsetWidth;
+    $('flash').classList.add('on');
+    const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.95));
+    canvas.width = canvas.height = 0;
+    if (!blob) throw new Error('encode');
+    const file = new File([blob], fileName(new Date(), ++serial), { type: 'image/jpeg' });
+    shots.push({ file, url: URL.createObjectURL(file), saved: false });
+    updateThumb();
+  } catch (e) {
+    alert('撮影できませんでした。もう一度お試しください。');
+  } finally {
+    busy = false;
+  }
+}
+
+function updateThumb() {
+  const last = shots[shots.length - 1];
+  $('thumb').disabled = !last;
+  $('thumbImg').hidden = $('count').hidden = !last;
+  if (last) { $('thumbImg').src = last.url; $('count').textContent = shots.length; }
+  else $('thumbImg').removeAttribute('src');
+}
+
+function openViewer(i) {
+  current = i;
+  $('viewer').hidden = false;
+  renderViewer();
+}
+
+function renderViewer() {
+  const s = shots[current];
+  $('photo').src = s.url;
+  $('note').textContent = s.saved ? '保存の操作が済んでいます' : 'まだ保存していません';
+  $('saveAll').hidden = shots.length < 2;
+  $('strip').hidden = shots.length < 2;
+  $('strip').replaceChildren(...shots.map((x, i) => {
+    const b = document.createElement('button');
+    b.setAttribute('aria-label', `${i + 1}枚目`);
+    b.setAttribute('aria-current', i === current);
+    const im = document.createElement('img');
+    im.src = x.url; im.alt = '';
+    b.append(im);
+    b.onclick = () => { current = i; renderViewer(); };
+    return b;
+  }));
+}
+
+async function save(list) {
+  const files = list.map(s => s.file);
+  const phone = matchMedia('(pointer: coarse)').matches;
+  try {
+    if (phone && navigator.canShare && navigator.canShare({ files })) {
+      await navigator.share({ files });       // iPhoneでは「画像を保存」を選ぶ
+    } else {
+      for (const s of list) {
+        const a = document.createElement('a');
+        a.href = s.url; a.download = s.file.name;
+        document.body.append(a); a.click(); a.remove();
+      }
+    }
+    list.forEach(s => s.saved = true);
+    renderViewer();
+  } catch (e) {
+    $('note').textContent = e.name === 'AbortError'
+      ? '保存をキャンセルしました'
+      : '保存画面を開けませんでした。写真を長押しして保存してください。';
+  }
+}
+
+$('begin').onclick = startCamera;
+$('shutter').onclick = shoot;
+$('flip').onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; startCamera(); };
+$('thumb').onclick = () => openViewer(shots.length - 1);
+$('back').onclick = () => { $('viewer').hidden = true; };
+$('save').onclick = () => save([shots[current]]);
+$('saveAll').onclick = () => save(shots.slice());
+$('remove').onclick = () => {
+  if (!shots[current].saved && !confirm('この写真はまだ保存していません。削除しますか？')) return;
+  URL.revokeObjectURL(shots[current].url);
+  shots.splice(current, 1);
+  updateThumb();
+  if (!shots.length) { $('viewer').hidden = true; return; }
+  current = Math.min(current, shots.length - 1);
+  renderViewer();
+};
+
+// 他のアプリに移ったらカメラを止め、戻ったら再開する
+document.addEventListener('visibilitychange', () => {
+  if (!started) return;
+  if (document.hidden) { token++; stopCamera(); } else startCamera();
+});
+window.addEventListener('beforeunload', e => {
+  if (shots.some(s => !s.saved)) e.preventDefault();
+});
+</script>
+</body>
+</html>
